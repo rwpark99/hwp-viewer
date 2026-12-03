@@ -126,13 +126,15 @@ window.__zip = { get stack() { return zipStack; }, get fromZip() { return fromZi
 // one place that decides what we can open: extension, MIME, then magic bytes (Android pickers may drop the extension)
 async function detectKind(file) {
   const n = (file.name || '').toLowerCase(), t = (file.type || '').toLowerCase();
+  if (/\.(pptx?|pptm|potx?|ppsx?|xlsx?|xlsm|xlsb|xltx?)$/.test(n) || /presentationml|spreadsheetml|ms-powerpoint|ms-excel/.test(t)) return null;
   let h = null; try { h = new Uint8Array(await file.slice(0, 8).arrayBuffer()); } catch (e) {}
   if (h && h.length >= 4) {
     if (h[0] === 0x25 && h[1] === 0x50 && h[2] === 0x44 && h[3] === 0x46) return 'pdf';            // %PDF
-    if (h[0] === 0xD0 && h[1] === 0xCF && h[2] === 0x11 && h[3] === 0xE0) { if (/\.doc$/.test(n)) return 'doc'; if (/\.hwp$/.test(n)) return 'hwp'; try { if (isDocCfb(new Uint8Array(await file.arrayBuffer()))) return 'doc'; } catch (e) {} return 'hwp'; } // CFB: HWP 5 or Word 97
+    if (h[0] === 0xD0 && h[1] === 0xCF && h[2] === 0x11 && h[3] === 0xE0) { if (/\.ppt$/.test(n) || /\.xls$/.test(n)) return null; if (/\.doc$/.test(n)) return 'doc'; if (/\.hwp$/.test(n)) return 'hwp'; try { if (isDocCfb(new Uint8Array(await file.arrayBuffer()))) return 'doc'; } catch (e) {} return 'hwp'; } // CFB: HWP 5 or Word 97
     if (h[0] === 0x50 && h[1] === 0x4B) {                                                             // zip: HWPX or archive?
       if (/\.hwpx$/.test(n)) return 'hwpx'; if (/\.docx$/.test(n)) return 'docx'; if (/\.zip$/.test(n)) return 'zip';
       try { const z = await JSZip.loadAsync(file, { decodeFileName: decName });
+        if (z.file('ppt/presentation.xml') || z.file('xl/workbook.xml')) return null;
         const m = z.file('mimetype'); if ((m && /hwp/.test(await m.async('string'))) || z.file('Contents/section0.xml')) return 'hwpx'; if (z.file('word/document.xml')) return 'docx';
         return 'zip'; } catch (e) { return /encrypt/i.test(e && e.message) ? 'zip' : null; }
     }
@@ -198,7 +200,7 @@ async function openFile(file, inZip) {
   const kind = await detectKind(file);
   if (kind === 'zip') return openZip(file);
   if (kind === 'pdf') return openPdf(file);
-  if (!kind) { const st = $('#status'); st.textContent = '열 수 없는 파일이에요. HWP·HWPX·PDF·DOC·DOCX·ZIP·그림(JPG·PNG 등) 파일만 열 수 있어요.'; st.hidden = false; setTimeout(() => st.hidden = true, 3500); return; }
+  if (!kind) { const st = $('#status'); st.textContent = '지원하지 않는 형식이에요 (HWP, HWPX, DOC, DOCX, PDF, ZIP, 그림만 열 수 있어요)'; st.hidden = false; setTimeout(() => st.hidden = true, 4000); return; }
   $('#status').textContent = '변환 중… ' + file.name; $('#status').hidden = false;
   try {
     const t0 = performance.now();
@@ -295,16 +297,18 @@ function saveHtml() {
 }
 
 addEventListener('DOMContentLoaded', async () => {
-  const FILE_ACCEPT = '.hwp,.hwpx,.doc,.docx,.pdf,.zip,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,image/*';
-  document.querySelectorAll('input[type=file]').forEach(el => { el.accept = FILE_ACCEPT; });
-  // 데스크톱 크롬·엣지: 파일 종류를 좁혀 주는 선택창. 안드로이드·iOS와 미지원 브라우저는 기존 입력창.
+  const DOC_ACCEPT = '.hwp,.hwpx,.doc,.docx,.pdf,.zip,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip';
+  const IMG_ACCEPT = 'image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif';
+  document.querySelectorAll('input[data-open=doc]').forEach(el => { el.accept = DOC_ACCEPT; });
+  document.querySelectorAll('input[data-open=img]').forEach(el => { el.accept = IMG_ACCEPT; });
+  // 데스크톱 크롬·엣지: 문서 선택창만. 그림은 일반 파일 입력(카메라·사진첩). 안드로이드·iOS는 둘 다 일반 입력.
   const canPicker = !window.__and && !window.__ios && typeof window.showOpenFilePicker === 'function';
   let skipPicker = false;
   async function pickWithFS(e) {
     if (!canPicker || skipPicker) return;
     e.preventDefault(); e.stopPropagation();
     try {
-      const hs = await window.showOpenFilePicker({ multiple: true, excludeAcceptAllOption: true, types: [{ description: '한뷰가 열 수 있는 파일', accept: { 'application/pdf': ['.pdf'], 'application/msword': ['.doc'], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'], 'application/zip': ['.zip'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/png': ['.png'], 'image/webp': ['.webp'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/heic': ['.heic'], 'image/heif': ['.heif'], 'application/octet-stream': ['.hwp', '.hwpx'] } }] });
+      const hs = await window.showOpenFilePicker({ multiple: true, excludeAcceptAllOption: true, types: [{ description: '한뷰가 열 수 있는 문서', accept: { 'application/pdf': ['.pdf'], 'application/msword': ['.doc'], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'], 'application/zip': ['.zip'], 'application/octet-stream': ['.hwp', '.hwpx'] } }] });
       const files = await Promise.all(hs.map(h => h.getFile()));
       if (files.length) openFiles(files);
     } catch (err) {
@@ -312,8 +316,8 @@ addEventListener('DOMContentLoaded', async () => {
       skipPicker = true; try { e.target.click(); } finally { setTimeout(() => { skipPicker = false; }, 500); }
     }
   }
-  document.querySelectorAll('input[type=file]').forEach(el => { el.addEventListener('click', pickWithFS, true); });
-  $('#pick').onchange = e => e.target.files.length && openFiles(e.target.files);
+  document.querySelectorAll('input[data-open=doc]').forEach(el => { el.addEventListener('click', pickWithFS, true); el.onchange = e => e.target.files.length && openFiles(e.target.files); });
+  document.querySelectorAll('input[data-open=img]').forEach(el => { el.onchange = e => e.target.files.length && openFiles(e.target.files); });
   const B = document.body, isOpen = () => B.classList.contains('tocopen');
   let dlg = null, exiting = false;
   const CW = typeof window.CloseWatcher === 'function';
