@@ -5,10 +5,11 @@ async function loadRhwp(st) {
   let c = null; globalThis.measureTextWidth = (font, text) => { if (!c) c = document.createElement('canvas').getContext('2d'); if (font !== lastFont) { c.font = font; lastFont = font; } return c.measureText(text).width; };
   const base = new URL('rhwp/', location.href).href;
   if (!document.querySelector('link[data-rhwp-fonts]')) { const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = new URL('fonts/fonts.css', location.href).href; l.dataset.rhwpFonts = '1'; document.head.appendChild(l); }
-  st('원본 모양 엔진을 준비하는 중… (처음 한 번만 내려받아요)');
+  st('원본 모양 엔진을 준비하는 중… 처음에는 약 10MB를 받아요. 가능하면 Wi-Fi를 이용해 주세요.');
   const [mod, bytes] = await Promise.all([import(base + 'rhwp.js'), (async () => {
     // 여러 조각을 동시에 받아 이어 붙임 (파일 하나당 크기 제한을 피하려고 나눠 둠)
-    const bs = await Promise.all(Array.from({ length: PARTS }, async (_, i) => { const r = await fetch(base + 'rhwp_bg.wasm.p' + String(i).padStart(2, '0')); if (!r.ok) throw new Error('엔진 파일을 받지 못했어요'); return new Uint8Array(await r.arrayBuffer()); }));
+    let done = 0;
+    const bs = await Promise.all(Array.from({ length: PARTS }, async (_, i) => { const r = await fetch(base + 'rhwp_bg.wasm.p' + String(i).padStart(2, '0')); if (!r.ok) throw new Error('엔진 파일을 받지 못했어요'); const b = new Uint8Array(await r.arrayBuffer()); done++; st('원본 모양 엔진을 받는 중… ' + done + '/' + PARTS + ' (처음 한 번만, 약 10MB · Wi-Fi 권장)'); return b; }));
     let n = 0; for (const b of bs) n += b.length;
     const all = new Uint8Array(n); let o = 0; for (const b of bs) { all.set(b, o); o += b.length; } return all; })()]);
   await mod.default({ module_or_path: bytes }); rh = mod; return rh;

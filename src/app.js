@@ -165,19 +165,32 @@ async function openFiles(list) {
 }
 window.hwpviewOpenMany = openFiles;
 let origBuf = null, origOn = false;
+const ORIG_PREF = 'hwpview-orig-view'; // 'orig' | 'text' — 마지막 보기만 기억, 기본은 원본 모양
+function preferOrig() { try { return localStorage.getItem(ORIG_PREF) !== 'text'; } catch (e) { return true; } }
+function saveOrigPref(v) { try { localStorage.setItem(ORIG_PREF, v); } catch (e) {} }
 function resetOrig() { origBuf = null; origOn = false; freeOrig(); document.body.classList.remove('origview'); const o = $('#orig'); if (o) { o.hidden = true; o.innerHTML = ''; } const b = $('#viewbtn'); if (b) { b.hidden = true; b.textContent = '🖼 원본 모양'; } }
-async function toggleOrig() {
+function showTextView() { origOn = false; document.body.classList.remove('origview'); const o = $('#orig'); if (o) o.hidden = true; const b = $('#viewbtn'); if (b) b.textContent = '🖼 원본 모양'; window.scrollTo(0, 0); }
+async function showOrig(auto) {
   const b = $('#viewbtn'), st = $('#status'), say = t => { st.textContent = t; st.hidden = false; };
-  if (origOn) { origOn = false; document.body.classList.remove('origview'); $('#orig').hidden = true; b.textContent = '🖼 원본 모양'; window.scrollTo(0, 0); return; }
-  if (!origBuf) return; b.disabled = true;
+  if (!origBuf) return false; if (b) b.disabled = true;
   try {
     const n = await renderOrig(origBuf, $('#orig'), $('#doc').textContent, say);
     const o = $('#orig'), pw = +o.dataset.pw, ph = +o.dataset.ph; let ps = document.getElementById('origps'); if (!ps) { ps = document.createElement('style'); ps.id = 'origps'; document.head.appendChild(ps); }
     ps.textContent = pw && ph ? `@media print{body.origview{@page{size:${pw}px ${ph}px;margin:0}}}` : '';
-    origOn = true; document.body.classList.add('origview'); o.hidden = false; b.textContent = '📝 텍스트 보기'; st.hidden = true; window.scrollTo(0, 0);
-    uiToast(n + '쪽을 원본 모양으로 보여 줘요. 글꼴이 기기에 없으면 비슷한 글꼴로 대신해서 줄 바꿈이 조금 다를 수 있어요.', 4500);
-  } catch (e) { console.error(e); say('원본 모양을 만들지 못했어요: ' + (e && e.message || e)); setTimeout(() => st.hidden = true, 4000); }
-  b.disabled = false;
+    origOn = true; document.body.classList.add('origview'); o.hidden = false; if (b) b.textContent = '📝 텍스트 보기'; st.hidden = true; window.scrollTo(0, 0);
+    saveOrigPref('orig');
+    uiToast(auto ? '원본 모양으로 열었어요. 글꼴이 기기에 없으면 줄 바꿈이 조금 다를 수 있어요. 검색·채우기는 「텍스트 보기」로 바꿀 수 있어요.' : (n + '쪽을 원본 모양으로 보여 줘요. 글꼴이 기기에 없으면 비슷한 글꼴로 대신해서 줄 바꿈이 조금 다를 수 있어요.'), 4500);
+    return true;
+  } catch (e) {
+    console.error(e); showTextView();
+    const msg = auto ? '원본 모양을 열지 못해 텍스트로 보여 드려요.' : ('원본 모양을 만들지 못했어요: ' + (e && e.message || e));
+    say(msg); setTimeout(() => { if (st.textContent === msg) st.hidden = true; }, 4500);
+    return false;
+  } finally { if (b) b.disabled = false; }
+}
+async function toggleOrig() {
+  if (origOn) { showTextView(); saveOrigPref('text'); return; }
+  await showOrig(false);
 }
 async function openFile(file, inZip) {
   if (!inZip) { zipStack = []; fromZip = false; }
@@ -202,10 +215,13 @@ async function openFile(file, inZip) {
     $('#save').hidden = false;
     $('#doc').querySelectorAll('td,th').forEach(c => { if (!c.querySelector('img') && !c.textContent.replace(/[\s\u00a0\u2003\u2007]/g, '')) { c.classList.add('emp'); c.innerHTML = '&nbsp;'; } });
     let pinfo = null; if (!word) try { pinfo = await (kind === 'hwpx' ? hwpxPages(buf.slice(0)) : hwpPages(buf.slice(0))); applyPages(pinfo); } catch (e) { console.warn('pages', e); applyPages(null); }
-    window.__pinfo = pinfo; resetOrig(); if (!word && __ORIG__) { origBuf = buf.slice(0); $('#viewbtn').hidden = false; }
+    window.__pinfo = pinfo; resetOrig();
+    let autoOrig = false;
+    if (!word && __ORIG__) { origBuf = buf.slice(0); $('#viewbtn').hidden = false; autoOrig = preferOrig(); }
     $('#toc').innerHTML = toc.length ? toc.map(t => `<a class="d${t.depth}" href="#${t.id}">${esc(t.text)}</a>`).join('') : '<span class="empty">제목 없음</span>';
-    $('#welcome').hidden = true; $('#page').hidden = false; $('#tocbtn').hidden = false; $('#pdfbtn').hidden = false; document.body.classList.add('docopen'); $('#toc').insertAdjacentHTML('afterbegin','<button id="tocx">✕ 닫기</button>'); $('#status').hidden = true;
+    $('#welcome').hidden = true; $('#page').hidden = false; $('#tocbtn').hidden = false; $('#pdfbtn').hidden = false; document.body.classList.add('docopen'); $('#toc').insertAdjacentHTML('afterbegin','<button id="tocx">✕ 닫기</button>');
     document.title = file.name; last = file.name; window.scrollTo(0, 0);
+    if (autoOrig) await showOrig(true); else $('#status').hidden = true;
   } catch (e) { $('#status').textContent = '오류: ' + (e && e.message || e); console.error(e); }
 }
 window.hwpviewOpen = openFile;
@@ -279,6 +295,24 @@ function saveHtml() {
 }
 
 addEventListener('DOMContentLoaded', async () => {
+  const FILE_ACCEPT = '.hwp,.hwpx,.doc,.docx,.pdf,.zip,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip,image/*';
+  document.querySelectorAll('input[type=file]').forEach(el => { el.accept = FILE_ACCEPT; });
+  // 데스크톱 크롬·엣지: 파일 종류를 좁혀 주는 선택창. 안드로이드·iOS와 미지원 브라우저는 기존 입력창.
+  const canPicker = !window.__and && !window.__ios && typeof window.showOpenFilePicker === 'function';
+  let skipPicker = false;
+  async function pickWithFS(e) {
+    if (!canPicker || skipPicker) return;
+    e.preventDefault(); e.stopPropagation();
+    try {
+      const hs = await window.showOpenFilePicker({ multiple: true, excludeAcceptAllOption: true, types: [{ description: '한뷰가 열 수 있는 파일', accept: { 'application/pdf': ['.pdf'], 'application/msword': ['.doc'], 'application/vnd.openxmlformats-officedocument.wordprocessingml.document': ['.docx'], 'application/zip': ['.zip'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/png': ['.png'], 'image/webp': ['.webp'], 'image/gif': ['.gif'], 'image/bmp': ['.bmp'], 'image/heic': ['.heic'], 'image/heif': ['.heif'], 'application/octet-stream': ['.hwp', '.hwpx'] } }] });
+      const files = await Promise.all(hs.map(h => h.getFile()));
+      if (files.length) openFiles(files);
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      skipPicker = true; try { e.target.click(); } finally { setTimeout(() => { skipPicker = false; }, 500); }
+    }
+  }
+  document.querySelectorAll('input[type=file]').forEach(el => { el.addEventListener('click', pickWithFS, true); });
   $('#pick').onchange = e => e.target.files.length && openFiles(e.target.files);
   const B = document.body, isOpen = () => B.classList.contains('tocopen');
   let dlg = null, exiting = false;
