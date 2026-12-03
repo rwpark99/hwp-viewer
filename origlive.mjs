@@ -1,0 +1,18 @@
+import puppeteer from 'puppeteer-core';
+const URL_='https://preview-hwp-viewer.rwpark-hwp.workers.dev/', OUT='/workspace/rhwp-preview-shots';
+const b=await puppeteer.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox'],headless:'new'});
+const pg=await b.newPage(); await pg.emulate({viewport:{width:412,height:915,deviceScaleFactor:2,isMobile:true,hasTouch:true},userAgent:'Mozilla/5.0 (Linux; Android 14; SM-S928N) AppleWebKit/537.36 Chrome/130 Mobile Safari/537.36'});
+const errs=[],net=[]; pg.on('pageerror',e=>errs.push(e.message)); pg.on('response',r=>{const u=r.url(); if(/rhwp|fonts/.test(u)) net.push(r.status())});
+await pg.goto(URL_,{waitUntil:'networkidle0'}); await new Promise(r=>setTimeout(r,1500));
+console.log('ver',await pg.evaluate(()=>document.body.innerHTML.match(/v\d\d/)?.[0]));
+const run=async(file,tag)=>{ const [inp]=await pg.$$('#pick'); await inp.uploadFile(file);
+ await pg.waitForFunction(()=>!document.querySelector('#page').hidden&&document.querySelector('#status').hidden,{timeout:60000});
+ const t0=Date.now(); await pg.click('#viewbtn'); await pg.waitForFunction(()=>document.body.classList.contains('origview')&&document.querySelector('#status').hidden||document.querySelector('#status').textContent.includes('못했'),{timeout:120000}); await new Promise(r=>setTimeout(r,2500));
+ console.log(tag,'pages',await pg.evaluate(()=>document.querySelectorAll('#orig .opg').length),'ms',Date.now()-t0,'net',net.length,'status',[...new Set(net)]); await pg.screenshot({path:`${OUT}/live-${tag}.png`}); };
+await run('/workspace/icd/src2/KCD morbidity coding 거버넌스 확립 방안.hwp','online-mobile');
+console.log('sw ctrl',await pg.evaluate(()=>!!navigator.serviceWorker.controller), 'cached', await pg.evaluate(async()=>{let n=0;for(const k of await caches.keys()){n+=(await (await caches.open(k)).keys()).length}return n}));
+await pg.reload({waitUntil:'networkidle0'}); await pg.setOfflineMode(true);
+await pg.reload({waitUntil:'load'}).catch(e=>console.log('reload err',e.message)); await new Promise(r=>setTimeout(r,1500));
+await pg.evaluate(()=>{window.__rh=0});
+await run('/workspace/icd/src2/별첨 1 (KCD).hwpx','offline-hwpx');
+console.log('errs',errs.slice(0,3)); await b.close();
