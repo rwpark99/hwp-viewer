@@ -15,7 +15,7 @@ for (const a of apps) {
   } const D = `dist/${a}`;
   fs.rmSync(D, { recursive: true, force: true }); fs.mkdirSync(D, { recursive: true });
   const sub = s => s.split('__PREFIX__').join(C.prefix).split('__CACHEV__').join(C.cache).split('__NAME__').join(C.short_name)
-    .split('__WELCOME__').join(C.welcome).split('__APPV__').join(C.version).split('__NOTICES_TITLE__').join(C.notices_title).split('__SHARE_JSON__').join(JSON.stringify(C.share));
+    .split('__WELCOME__').join(C.welcome).split('__APPV__').join(C.version).split('__NOTICES_TITLE__').join(C.notices_title).split('__ORIG__').join(String(!!C.orig)).split('__SHARE_JSON__').join(JSON.stringify(C.share));
   // app.js: 기능 플래그로 자동 채우기 코드를 빌드 단계에서 넣거나 뺌
   const tmp = `src/.app.${a}.js`; fs.writeFileSync(tmp, sub(ifAF(fs.readFileSync('src/app.js', 'utf8'), C.autofill, true)));
   try { execFileSync('node', ['build.mjs', tmp, `${D}/app.js`], { stdio: 'inherit' }); } finally { fs.rmSync(tmp); }
@@ -24,7 +24,12 @@ for (const a of apps) {
   fs.writeFileSync(`${D}/sw.js`, sub(fs.readFileSync('src/sw.js', 'utf8')));
   const mh = JSON.stringify({ ...(C.manifest.id ? { id: C.manifest.id } : {}), name: C.name, short_name: C.short_name, start_url: C.manifest.start_url, scope: C.manifest.scope }).slice(1, -1);
   fs.writeFileSync(`${D}/manifest.webmanifest`, fs.readFileSync('src/manifest.webmanifest', 'utf8').replace('__MANIFEST_HEAD__', mh));
-  fs.writeFileSync(`${D}/THIRD_PARTY_NOTICES.txt`, sub(fs.readFileSync('src/THIRD_PARTY_NOTICES.txt', 'utf8')));
+  let notices = sub(fs.readFileSync('src/THIRD_PARTY_NOTICES.txt', 'utf8'));
+  if (C.orig) { // '원본 모양' 보기: rhwp(MIT, WASM) + 오픈소스 글꼴(OFL). 한컴·MS 글꼴은 넣지 않음
+    fs.cpSync('src/rhwp', `${D}/rhwp`, { recursive: true }); fs.cpSync('src/fonts', `${D}/fonts`, { recursive: true });
+    notices += '\n\n==== 원본 모양 보기 (Original-layout view) ====\n- @rhwp/core@0.9.1 (rhwp, https://github.com/edwardkim/rhwp)  "MIT"  — Rust/WebAssembly HWP·HWPX renderer; its bundled Rust crates are MIT / Apache-2.0 / BSD (see https://github.com/edwardkim/rhwp/blob/main/THIRD_PARTY_LICENSES.md)\n- Noto Sans KR, Noto Serif KR  "SIL OFL 1.1"  (via @fontsource; fallback fonts only, used when the document font is not installed on the device)\n"한글", "한컴", "HWP", "HWPX" are registered trademarks of Hancom Inc. This app is independent of Hancom. No Hancom or Microsoft fonts are included.\n\n--- rhwp MIT License ---\n' + fs.readFileSync('src/rhwp/LICENSE-rhwp-MIT.txt', 'utf8') + '\n--- Noto Sans KR (SIL OFL 1.1) ---\n' + fs.readFileSync('src/fonts/LICENSE-NotoSansKR-OFL.txt', 'utf8') + '\n--- Noto Serif KR (SIL OFL 1.1) ---\n' + fs.readFileSync('src/fonts/LICENSE-NotoSerifKR-OFL.txt', 'utf8');
+  }
+  fs.writeFileSync(`${D}/THIRD_PARTY_NOTICES.txt`, notices);
   fs.writeFileSync(`${D}/version.json`, JSON.stringify({ version: C.version }));
   for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) fs.copyFileSync('src/' + f, `${D}/${f}`);
   for (const f of ['icon-192.png', 'icon-512.png']) fs.copyFileSync(`${C.icons}/${f}`, `${D}/${f}`);

@@ -6,6 +6,7 @@ import { marked } from 'marked';
 import { hwpPages, hwpxPages } from './pages.js';
 import { IMG_RE, isImage, showImages, savePdf } from './images.js';
 import { initShare } from './share.js';
+import { renderOrig, freeOrig } from './orig.js';
 import { isDocCfb, docHtml, renderDocx } from './wordfmt.js';
 import JSZip from '../../kordoc/node_modules/jszip/dist/jszip.min.js';
 const $ = s => document.querySelector(s);
@@ -145,6 +146,7 @@ async function detectKind(file) {
 window.hwpviewDetect = detectKind;
 function uiToast(m, ms) { const st = $('#status'); st.textContent = m; st.hidden = false; setTimeout(() => st.hidden = true, ms || 2500); }
 async function openImages(files, inZip) {
+  resetOrig();
   if (!inZip) { zipStack = []; fromZip = false; }
   if (window.__pdfReset) window.__pdfReset(); $('#pdfbtn').hidden = true; $('#save').hidden = true;
   $('#toc').innerHTML = ''; $('#tocbtn').hidden = true;
@@ -162,6 +164,21 @@ async function openFiles(list) {
   uiToast('여러 파일은 그림만 한꺼번에 열 수 있어요. 첫 파일을 엽니다.', 3000); return openFile(fs[0]);
 }
 window.hwpviewOpenMany = openFiles;
+let origBuf = null, origOn = false;
+function resetOrig() { origBuf = null; origOn = false; freeOrig(); document.body.classList.remove('origview'); const o = $('#orig'); if (o) { o.hidden = true; o.innerHTML = ''; } const b = $('#viewbtn'); if (b) { b.hidden = true; b.textContent = '🖼 원본 모양'; } }
+async function toggleOrig() {
+  const b = $('#viewbtn'), st = $('#status'), say = t => { st.textContent = t; st.hidden = false; };
+  if (origOn) { origOn = false; document.body.classList.remove('origview'); $('#orig').hidden = true; b.textContent = '🖼 원본 모양'; window.scrollTo(0, 0); return; }
+  if (!origBuf) return; b.disabled = true;
+  try {
+    const n = await renderOrig(origBuf, $('#orig'), $('#doc').textContent, say);
+    const o = $('#orig'), pw = +o.dataset.pw, ph = +o.dataset.ph; let ps = document.getElementById('origps'); if (!ps) { ps = document.createElement('style'); ps.id = 'origps'; document.head.appendChild(ps); }
+    ps.textContent = pw && ph ? `@media print{body.origview{@page{size:${pw}px ${ph}px;margin:0}}}` : '';
+    origOn = true; document.body.classList.add('origview'); o.hidden = false; b.textContent = '📝 텍스트 보기'; st.hidden = true; window.scrollTo(0, 0);
+    uiToast(n + '쪽을 원본 모양으로 보여 줘요. 글꼴이 기기에 없으면 비슷한 글꼴로 대신해서 줄 바꿈이 조금 다를 수 있어요.', 4500);
+  } catch (e) { console.error(e); say('원본 모양을 만들지 못했어요: ' + (e && e.message || e)); setTimeout(() => st.hidden = true, 4000); }
+  b.disabled = false;
+}
 async function openFile(file, inZip) {
   if (!inZip) { zipStack = []; fromZip = false; }
   if (await isImage(file)) { window.__imgFiles = [file]; return openImages([file], inZip); }
@@ -185,7 +202,7 @@ async function openFile(file, inZip) {
     $('#save').hidden = false;
     $('#doc').querySelectorAll('td,th').forEach(c => { if (!c.querySelector('img') && !c.textContent.replace(/[\s\u00a0\u2003\u2007]/g, '')) { c.classList.add('emp'); c.innerHTML = '&nbsp;'; } });
     let pinfo = null; if (!word) try { pinfo = await (kind === 'hwpx' ? hwpxPages(buf.slice(0)) : hwpPages(buf.slice(0))); applyPages(pinfo); } catch (e) { console.warn('pages', e); applyPages(null); }
-    window.__pinfo = pinfo;
+    window.__pinfo = pinfo; resetOrig(); if (!word && __ORIG__) { origBuf = buf.slice(0); $('#viewbtn').hidden = false; }
     $('#toc').innerHTML = toc.length ? toc.map(t => `<a class="d${t.depth}" href="#${t.id}">${esc(t.text)}</a>`).join('') : '<span class="empty">제목 없음</span>';
     $('#welcome').hidden = true; $('#page').hidden = false; $('#tocbtn').hidden = false; $('#pdfbtn').hidden = false; document.body.classList.add('docopen'); $('#toc').insertAdjacentHTML('afterbegin','<button id="tocx">✕ 닫기</button>'); $('#status').hidden = true;
     document.title = file.name; last = file.name; window.scrollTo(0, 0);
@@ -196,6 +213,7 @@ window.hwpviewOpen = openFile;
 let pdfjs = null, pdfDoc = null, pdfObs = null;
 window.__pdfReset = () => { if (pdfObs) { pdfObs.disconnect(); pdfObs = null; } };
 async function openPdf(file) {
+  resetOrig();
   $('#pdfbtn').hidden = true;
   const st = $('#status'); st.textContent = 'PDF 여는 중… ' + file.name; st.hidden = false;
   try {
@@ -267,7 +285,7 @@ addEventListener('DOMContentLoaded', async () => {
   const CW = typeof window.CloseWatcher === 'function';
   const toast = (m, ms) => { const st = $('#status'); st.textContent = m; st.hidden = false; setTimeout(() => st.hidden = true, ms || 2000); };
   const closeDlg = () => { if (dlg) { dlg.remove(); dlg = null; } };
-  const goHome = () => { $('#pdfbtn').hidden = true; if (window.__pdfReset) window.__pdfReset(); document.body.classList.remove('docopen'); $('#page').hidden = true; $('#welcome').hidden = false; $('#tocbtn').hidden = true; $('#doc').innerHTML = ''; $('#doc').classList.remove('pdf'); $('#toc').innerHTML = ''; $('#fn').textContent = 'HWP·HWPX·PDF 뷰어'; last = null; document.querySelectorAll('input[type=file]').forEach(i => i.value = ''); scrollTo(0, 0); };
+  const goHome = () => { resetOrig(); $('#pdfbtn').hidden = true; if (window.__pdfReset) window.__pdfReset(); document.body.classList.remove('docopen'); $('#page').hidden = true; $('#welcome').hidden = false; $('#tocbtn').hidden = true; $('#doc').innerHTML = ''; $('#doc').classList.remove('pdf'); $('#toc').innerHTML = ''; $('#fn').textContent = 'HWP·HWPX·PDF 뷰어'; last = null; document.querySelectorAll('input[type=file]').forEach(i => i.value = ''); scrollTo(0, 0); };
   let pushed = 0, exitAt = 0;
   const doExit = () => {
     exiting = true; exitAt = Date.now(); if (cw) { cw.destroy(); cw = null; }
@@ -337,6 +355,7 @@ addEventListener('DOMContentLoaded', async () => {
     setTimeout(() => { document.title = nm; addEventListener('afterprint', restore); try { window.print(); } catch (e) { toast('이 브라우저에서는 인쇄를 열 수 없어요'); } setTimeout(restore, 60000); }, 1200);
   };
   initShare(__SHARE_JSON__, $, toast);
+  $('#viewbtn').onclick = toggleOrig;
   $('#save').onclick = saveHtml; $('#print').onclick = () => print();
   document.addEventListener('dragover', e => e.preventDefault());
   document.addEventListener('drop', e => { e.preventDefault(); e.dataTransfer.files.length && openFiles(e.dataTransfer.files); });
