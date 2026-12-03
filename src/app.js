@@ -297,6 +297,7 @@ function saveHtml() {
 }
 
 addEventListener('DOMContentLoaded', async () => {
+  try { if (sessionStorage.getItem('__PREFIX__-sw-updated')) { sessionStorage.removeItem('__PREFIX__-sw-updated'); uiToast('새 버전이 적용됐어요', 3000); } } catch (e) {}
   const DOC_ACCEPT = '.hwp,.hwpx,.doc,.docx,.pdf,.zip,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip';
   const IMG_ACCEPT = 'image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif';
   document.querySelectorAll('input[data-open=doc]').forEach(el => { el.accept = DOC_ACCEPT; });
@@ -398,7 +399,7 @@ addEventListener('DOMContentLoaded', async () => {
   document.addEventListener('dragover', e => e.preventDefault());
   document.addEventListener('drop', e => { e.preventDefault(); e.dataTransfer.files.length && openFiles(e.dataTransfer.files); });
   if (location.protocol.startsWith('http') && 'serviceWorker' in navigator) {
-    (function(){var had=!!navigator.serviceWorker.controller,done=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(had&&!done){done=true;location.reload()}})})(),navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(r){r.update()}).catch(() => {});
+    (function(){var had=!!navigator.serviceWorker.controller,done=false;navigator.serviceWorker.addEventListener('controllerchange',function(){if(had&&!done){done=true;try{sessionStorage.setItem('__PREFIX__-sw-updated','1')}catch(e){}location.reload()}})})(),navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(function(r){r.update()}).catch(() => {});
     if (location.search.includes('shared=1')) {   // Android share target: SW stashed the file in cache
       const c = await caches.open('__PREFIX__-share'); const got = [];
       for (let i = 0; i < 50; i++) { const k = i ? '/shared-file-' + i : '/shared-file'; const r = await c.match(k); if (!r) break;
