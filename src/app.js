@@ -298,11 +298,13 @@ function saveHtml() {
 
 addEventListener('DOMContentLoaded', async () => {
   try { if (sessionStorage.getItem('__PREFIX__-sw-updated')) { sessionStorage.removeItem('__PREFIX__-sw-updated'); uiToast('새 버전이 적용됐어요', 3000); } } catch (e) {}
-  const DOC_ACCEPT = '.hwp,.hwpx,.doc,.docx,.pdf,.zip,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip';
+  const DOC_ACCEPT_DESKTOP = '.hwp,.hwpx,.doc,.docx,.pdf,.zip,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip';
+  const DOC_ACCEPT_MOBILE = 'application/x-hwp,application/haansofthwp,application/vnd.hancom.hwp,application/vnd.hancom.hwpx,application/hwp+zip,application/vnd.hancom.hwpx+zip,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/zip';
   const IMG_ACCEPT = 'image/*,.jpg,.jpeg,.png,.webp,.gif,.bmp,.heic,.heif';
-  document.querySelectorAll('input[data-open=doc]').forEach(el => { el.accept = DOC_ACCEPT; });
+  const isMobile = !!(window.__and || window.__ios);
+  document.querySelectorAll('input[data-open=doc]').forEach(el => { el.accept = isMobile ? DOC_ACCEPT_MOBILE : DOC_ACCEPT_DESKTOP; });
   document.querySelectorAll('input[data-open=img]').forEach(el => { el.accept = IMG_ACCEPT; });
-  // 데스크톱 크롬·엣지: 문서 선택창만. 그림은 일반 파일 입력(카메라·사진첩). 안드로이드·iOS는 둘 다 일반 입력.
+  // 데스크톱 크롬·엣지: 문서 선택창은 기존처럼 확장자 목록 + showOpenFilePicker. 안드로이드·iOS 문서 열기는 MIME만(확장자 없음). 그림은 그대로.
   const canPicker = !window.__and && !window.__ios && typeof window.showOpenFilePicker === 'function';
   let skipPicker = false;
   async function pickWithFS(e) {
